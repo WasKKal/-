@@ -87,6 +87,8 @@ local GAME_SCRIPTS = {
     [120704669141193]  = { "BloxLoot 世界1",   "Ling_12.lua" },
     [116463652873308]  = { "BloxLoot 世界2",   "Ling_12.lua" },
     [121828342729495]  = { "BloxLoot 世界3",   "Ling_12.lua" },
+    [10766972131]      = { "给动物投喂食物",   "Ling_08.lua" },
+    [120219252362013]  = { "给动物投喂食物",   "Ling_08.lua" },
 }
 
 local SKIP_ANIMATION = {
