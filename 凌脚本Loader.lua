@@ -74,50 +74,34 @@ local GameId = PlaceId
 local LOADER_KEY = BRAND .. "_LOADER_" .. GameId
 local SCRIPT_KEY = BRAND .. "_SCRIPT_" .. GameId
 
--- 键为 PlaceId（进服所在的那张图）
-local GAME_PLACES = {
-    [3808081382]       = { "最强战场",         "Ling_07.lua" },
-    [1494262959]       = { "犯罪",             "Ling_08.lua" },
-    [4588604953]       = { "犯罪率",           "Ling_11.lua" },
-    [120704669141193]  = { "BloxLoot 世界1",   "Ling_10.lua" },
-    [116463652873308]  = { "BloxLoot 世界2",   "Ling_10.lua" },
-    [121828342729495]  = { "BloxLoot 世界3",   "Ling_10.lua" },
+-- 每个游戏登记多个 id（PlaceId / GameId 都可能命中），单一映射表
+local GAME_IDS = {
+    { "伪造鸡蛋",       "Ling_01.lua", { 10769384180 } },
+    { "决斗场",         "Ling_02.lua", { 9051406594 } },
+    { "不要停止",       "Ling_03.lua", { 10772946647 } },
+    { "动漫竞技场",     "Ling_04.lua", { 10399136326 } },
+    { "建造飞机",       "Ling_05.lua", { 7822444776 } },
+    { "力量传奇",       "Ling_06.lua", { 1268927906 } },
+    { "最强战场",       "Ling_07.lua", { 3808081382, 1310649071 } },
+    { "犯罪",           "Ling_08.lua", { 1494262959 } },
+    { "萨凡纳",         "Ling_09.lua", { 6174994284 } },
+    { "BloxLoot",       "Ling_10.lua", { 120704669141193, 116463652873308, 121828342729495, 9933939850 } },
+    { "犯罪率",         "Ling_11.lua", { 4588604953 } },
 }
 
--- 键为 GameId / UniverseId（整个体验）
-local GAME_UNIVERSES = {
-    [10769384180]      = { "伪造鸡蛋",         "Ling_01.lua" },
-    [9051406594]       = { "决斗场",           "Ling_02.lua" },
-    [10772946647]      = { "不要停止",         "Ling_03.lua" },
-    [10399136326]      = { "动漫竞技场",       "Ling_04.lua" },
-    [7822444776]       = { "建造飞机",         "Ling_05.lua" },
-    [1268927906]       = { "力量传奇",         "Ling_06.lua" },
-    [1310649071]       = { "最强战场",         "Ling_07.lua" },
-    [1494262959]       = { "犯罪",             "Ling_08.lua" },
-    [6174994284]       = { "萨凡纳",           "Ling_09.lua" },
-    [9933939850]       = { "BloxLoot",         "Ling_10.lua" },
-}
-
--- 合并表，给 UI 用（PlaceId 优先）
 local GAME_SCRIPTS = {}
-for id, entry in pairs(GAME_UNIVERSES) do
-    GAME_SCRIPTS[id] = entry
-end
-for id, entry in pairs(GAME_PLACES) do
-    GAME_SCRIPTS[id] = entry
+for _, g in ipairs(GAME_IDS) do
+    for _, id in ipairs(g[3]) do
+        GAME_SCRIPTS[id] = { g[1], g[2] }
+    end
 end
 
--- 解析当前服务器：先按 PlaceId，再按 UniverseId
+-- 解析当前服务器：PlaceId 精确优先，再退到 GameId(UniverseId)
 local function resolveGame()
-    if GAME_PLACES[PlaceId] then
-        return GAME_PLACES[PlaceId], "PlaceId"
-    end
-    if GAME_UNIVERSES[UniverseId] then
-        return GAME_UNIVERSES[UniverseId], "UniverseId"
-    end
-    if GAME_UNIVERSES[PlaceId] then
-        return GAME_UNIVERSES[PlaceId], "PlaceId(universe表)"
-    end
+    local hit = GAME_SCRIPTS[PlaceId]
+    if hit then return hit, "PlaceId" end
+    hit = GAME_SCRIPTS[UniverseId]
+    if hit then return hit, "GameId" end
     return nil, "未命中"
 end
 
@@ -243,7 +227,15 @@ task.spawn(function()
         UI.createSimpleTopUI(GameId, GAME_SCRIPTS, function(file) loadScript(file) end)
     else
         anim:forceCleanupRainbow()
-        anim:updateProgress(80, "未适配此游戏", "即将打开手动搜索", false)
+        pcall(function()
+            StarterGui:SetCore("SendNotification", {
+                Title = "未登记此服务器",
+                Text = "PlaceId=" .. tostring(PlaceId) .. " GameId=" .. tostring(UniverseId),
+                Duration = 5,
+            })
+        end)
+        print(string.format("[%s] 未登记服务器 PlaceId=%d GameId=%d", BRAND, PlaceId, UniverseId))
+        anim:updateProgress(80, "未适配此游戏", "PlaceId=" .. tostring(PlaceId), false)
         task.wait(0.5)
         anim:fadeOutAndDestroy()
         UI.createManualSearchUI(GameId, GAME_SCRIPTS, function(file) loadScript(file) end)
