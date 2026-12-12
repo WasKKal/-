@@ -7,6 +7,8 @@ local _G = getgenv()
 local _LP = Players.LocalPlayer
 
 local BRAND = "凌脚本"
+local BUILD_TAG = "2026-12-12 caf43a1+haishang"
+print("[" .. BRAND .. "] loader " .. BUILD_TAG)
 
 local RAW_BASE = "https://raw.githubusercontent.com/WasKKal/-/main/"
 local function buildUrls(file)
