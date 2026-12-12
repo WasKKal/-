@@ -68,25 +68,58 @@ local function loadScript(identifier)
     func()
 end
 
-local GameId = game.GameId
+local PlaceId = game.PlaceId
+local UniverseId = game.GameId
+local GameId = PlaceId
 local LOADER_KEY = BRAND .. "_LOADER_" .. GameId
 local SCRIPT_KEY = BRAND .. "_SCRIPT_" .. GameId
 
-local GAME_SCRIPTS = {
-    [10769384180]      = { "伪造鸡蛋",       "Ling_01.lua" },
-    [9051406594]       = { "决斗场",         "Ling_02.lua" },
-    [10772946647]      = { "不要停止",       "Ling_03.lua" },
-    [10399136326]      = { "动漫竞技场",     "Ling_04.lua" },
-    [7822444776]       = { "建造飞机",       "Ling_05.lua" },
-    [1268927906]       = { "力量传奇",       "Ling_06.lua" },
-    [3808081382]       = { "最强战场",       "Ling_07.lua" },
-    [1494262959]       = { "犯罪",           "Ling_08.lua" },
-    [6174994284]       = { "萨凡纳",         "Ling_09.lua" },
-    [120704669141193]  = { "BloxLoot 世界1", "Ling_10.lua" },
-    [116463652873308]  = { "BloxLoot 世界2", "Ling_10.lua" },
-    [121828342729495]  = { "BloxLoot 世界3", "Ling_10.lua" },
-    [4588604953]       = { "犯罪率",         "Ling_11.lua" },
+-- 键为 PlaceId（进服所在的那张图）
+local GAME_PLACES = {
+    [3808081382]       = { "最强战场",         "Ling_07.lua" },
+    [1494262959]       = { "犯罪",             "Ling_08.lua" },
+    [4588604953]       = { "犯罪率",           "Ling_11.lua" },
+    [120704669141193]  = { "BloxLoot 世界1",   "Ling_10.lua" },
+    [116463652873308]  = { "BloxLoot 世界2",   "Ling_10.lua" },
+    [121828342729495]  = { "BloxLoot 世界3",   "Ling_10.lua" },
 }
+
+-- 键为 GameId / UniverseId（整个体验）
+local GAME_UNIVERSES = {
+    [10769384180]      = { "伪造鸡蛋",         "Ling_01.lua" },
+    [9051406594]       = { "决斗场",           "Ling_02.lua" },
+    [10772946647]      = { "不要停止",         "Ling_03.lua" },
+    [10399136326]      = { "动漫竞技场",       "Ling_04.lua" },
+    [7822444776]       = { "建造飞机",         "Ling_05.lua" },
+    [1268927906]       = { "力量传奇",         "Ling_06.lua" },
+    [1310649071]       = { "最强战场",         "Ling_07.lua" },
+    [1494262959]       = { "犯罪",             "Ling_08.lua" },
+    [6174994284]       = { "萨凡纳",           "Ling_09.lua" },
+    [9933939850]       = { "BloxLoot",         "Ling_10.lua" },
+}
+
+-- 合并表，给 UI 用（PlaceId 优先）
+local GAME_SCRIPTS = {}
+for id, entry in pairs(GAME_UNIVERSES) do
+    GAME_SCRIPTS[id] = entry
+end
+for id, entry in pairs(GAME_PLACES) do
+    GAME_SCRIPTS[id] = entry
+end
+
+-- 解析当前服务器：先按 PlaceId，再按 UniverseId
+local function resolveGame()
+    if GAME_PLACES[PlaceId] then
+        return GAME_PLACES[PlaceId], "PlaceId"
+    end
+    if GAME_UNIVERSES[UniverseId] then
+        return GAME_UNIVERSES[UniverseId], "UniverseId"
+    end
+    if GAME_UNIVERSES[PlaceId] then
+        return GAME_UNIVERSES[PlaceId], "PlaceId(universe表)"
+    end
+    return nil, "未命中"
+end
 
 local SKIP_ANIMATION = {
 }
@@ -171,8 +204,10 @@ getgenv()[LOADER_KEY] = true
 if getgenv()[SCRIPT_KEY] then return end
 getgenv()[SCRIPT_KEY] = true
 
-local currentGame = GAME_SCRIPTS[GameId]
+local currentGame, matchVia = resolveGame()
 local currentGameName = currentGame and currentGame[1] or nil
+print(string.format("[%s] PlaceId=%d GameId=%d 命中=%s(%s)", BRAND, PlaceId, UniverseId,
+    currentGameName or "无", matchVia))
 
 if currentGameName and SKIP_ANIMATION[currentGameName] then
     local success, err = pcall(function() loadScript(currentGame[2]) end)
