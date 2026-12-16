@@ -1,4 +1,3 @@
-local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 local StarterGui = game:GetService("StarterGui")
 local Players = game:GetService("Players")
@@ -19,41 +18,15 @@ end
 
 local function fetchScriptContent(identifier)
     local urls = buildUrls(identifier)
-    local userAgents = {
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Roblox-Client/1.0",
-    }
     for retry = 1, 3 do
         for _, url in ipairs(urls) do
-            for _, ua in ipairs(userAgents) do
-                local finalUrl = url .. (url:find("?") and "&_=" or "?_=")
-                    .. tostring(os.time()) .. tostring(math.random(10000, 99999))
-                local success, response = pcall(HttpService.RequestAsync, HttpService, {
-                    Url = finalUrl, Method = "GET", Timeout = 12,
-                    Headers = {
-                        ["User-Agent"] = ua,
-                        ["Accept"] = "text/plain, */*",
-                        ["Accept-Encoding"] = "identity",
-                        ["Cache-Control"] = "no-cache",
-                    },
-                })
-                if success and response.StatusCode == 200 and response.Body and response.Body ~= "" then
-                    return response.Body
-                end
-                task.wait(0.3)
-            end
+            local finalUrl = url .. (url:find("?") and "&_=" or "?_=")
+                .. tostring(os.time()) .. tostring(math.random(10000, 99999))
+            local success, body = pcall(function() return game:HttpGet(finalUrl) end)
+            if success and body and body ~= "" then return body end
+            task.wait(0.5)
         end
         task.wait(1)
-    end
-    warn("[" .. BRAND .. "] RequestAsync 全部失败，回退到 game:HttpGet")
-    for _, url in ipairs(urls) do
-        local finalUrl = url .. (url:find("?") and "&_=" or "?_=")
-            .. tostring(os.time()) .. tostring(math.random(10000, 99999))
-        local success, body = pcall(function() return game:HttpGet(finalUrl) end)
-        if success and body and body ~= "" then return body end
-        task.wait(0.5)
     end
     error("获取脚本失败，所有方法均无效，请检查网络或重试")
 end
