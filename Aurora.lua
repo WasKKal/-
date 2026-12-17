@@ -155,6 +155,10 @@ local function initCombat()
 	pcall(function()
 		CombatUtils = require(ReplicatedStorage:WaitForChild("Packages", 5):WaitForChild("CombatUtils", 5))
 	end)
+	local AwakenedUtils
+	pcall(function()
+		AwakenedUtils = require(ReplicatedStorage:WaitForChild("Shared", 5):WaitForChild("Utils", 5):WaitForChild("CombatAwakenedUtils", 5))
+	end)
 
 	local RANGE = 12
 	local RELEASE_LEAD = 0.145
@@ -338,7 +342,7 @@ local function initCombat()
 		return 0
 	end
 
-	local function scheduleParry(impact, char, tag)
+	local function scheduleParry(impact, char, tag, heavy)
 		if not S.parryOn then
 			return
 		end
@@ -376,13 +380,19 @@ local function initCombat()
 		else
 			pressLead = PRESS_LEAD + math.min(netLatency() * 0.25, PRESS_LEAD_EXTRA)
 		end
+		if heavy then
+			releaseLead = pressLead + 0.025
+		end
 		local ev = {
 			impact = impact,
 			char = char,
 			tag = tag or "M1Windup",
+			heavy = heavy == true,
+			holdAfter = heavy and 0.42 or HOLD_AFTER,
 			released = false,
 			ok = false,
 			lastTry = nil,
+			lastPreTry = nil,
 			ahead0 = ahead,
 			pressLead = pressLead,
 			releaseLead = releaseLead,
@@ -452,8 +462,47 @@ local function initCombat()
 		return nil
 	end
 
-	local function m2DelayOf(char, variantOverride, oneWayOnly)
-		local key = styleOf(char)
+	local function configKeyOf(char, key)
+		local base = key or styleOf(char)
+		if not base then
+			return nil
+		end
+		if AwakenedUtils and AwakenedUtils.ConfigKey then
+			local ok, cfg = pcall(AwakenedUtils.ConfigKey, char, base)
+			if ok and typeof(cfg) == "string" and cfg ~= "" then
+				return cfg
+			end
+		end
+		return base
+	end
+
+	local function m2ClipDelayOf(char, variantOverride)
+		local key = configKeyOf(char)
+		if Config and key then
+			local ok, value = pcall(function()
+				local variant = variantOverride
+				if typeof(variant) ~= "string" or variant == "" then
+					variant = char:GetAttribute("M2VariantId")
+				end
+				local raw = Config.GetStyleM2HitboxDelay(key, char:GetAttribute("HakariM2DoubleWindow") == true, variant)
+				if typeof(raw) ~= "number" or raw <= 0 or raw > 4 then
+					return nil
+				end
+				local extra = Config.Shared and Config.Shared.HitboxWindupExtra
+				if typeof(extra) ~= "number" then
+					extra = 0.012
+				end
+				return raw + extra
+			end)
+			if ok and typeof(value) == "number" and value > 0.05 and value < 4 then
+				return value
+			end
+		end
+		return nil
+	end
+
+	local function m2RawDelayOf(char, variantOverride)
+		local key = configKeyOf(char)
 		if Config and key then
 			local ok, value = pcall(function()
 				local variant = variantOverride
@@ -483,38 +532,65 @@ local function initCombat()
 						speed = speed * swing
 					end
 				end
-				local delay = raw
 				if Config.GetScaledHitboxDelay then
 					local okScale, scaled = pcall(Config.GetScaledHitboxDelay, raw, speed)
 					if okScale and typeof(scaled) == "number" and scaled > 0 and scaled < 4 then
-						delay = scaled
+						return scaled
 					end
 				elseif speed > 0.05 then
-					delay = raw / speed
+					return raw / speed
 				end
-				local lag = netLatency()
-				if oneWayOnly then
-					lag *= 0.5
-				end
-				delay = delay - lag
-				if delay < 0.08 then
-					delay = 0.08
-				end
-				return delay
+				return raw
 			end)
 			if ok and typeof(value) == "number" and value > 0 and value < 4 then
 				return value
 			end
 		end
+		return nil
+	end
+
+	local function m2DelayOf(char, variantOverride, oneWayOnly)
+		local delay = m2RawDelayOf(char, variantOverride)
 		local lag = netLatency()
 		if oneWayOnly then
 			lag *= 0.5
 		end
+		if delay then
+			delay = delay - lag
+			if delay < 0.08 then
+				delay = 0.08
+			end
+			return delay
+		end
 		return math.max(0.12, 0.42 - lag)
 	end
 
+	local function m2AnimImpactOf(char, track, oneWayOnly)
+		local now = Workspace:GetServerTimeNow()
+		local clipDelay = m2ClipDelayOf(char)
+		if clipDelay then
+			local okTp, tp = pcall(function()
+				return track.TimePosition
+			end)
+			local okSp, sp = pcall(function()
+				return track.Speed
+			end)
+			if okTp and okSp and typeof(tp) == "number" and typeof(sp) == "number" and sp > 0.05 then
+				local remain = (clipDelay - tp) / sp
+				if remain > 0.03 and remain < 1.5 then
+					local lag = netLatency()
+					if oneWayOnly then
+						lag *= 0.5
+					end
+					return now + math.max(0.03, remain - lag)
+				end
+			end
+		end
+		return now + m2DelayOf(char, nil, oneWayOnly)
+	end
+
 	local function m1DelayOf(char, combo)
-		local key = styleOf(char)
+		local key = configKeyOf(char)
 		if Config and Config.GetScaledStyleM1HitboxDelay and key then
 			local ok, value = pcall(function()
 				local speed = 1
@@ -634,7 +710,7 @@ local function initCombat()
 	local function onHeavyThreat(char, tag, variant)
 		local now = Workspace:GetServerTimeNow()
 		if S.parryOn then
-			scheduleParry(now + m2DelayOf(char, variant, true), char, "M2:" .. (tag or "M2"))
+			scheduleParry(now + m2DelayOf(char, variant, true), char, "M2:" .. (tag or "M2"), true)
 		end
 		if S.dodgeOn then
 			scheduleDodge(now + m2DelayOf(char, variant, false), char, tag or "M2")
@@ -654,12 +730,13 @@ local function initCombat()
 		local nowServer = Workspace:GetServerTimeNow()
 		while #parryQueue > 0 do
 			local first = parryQueue[1]
-			local finished = nowServer >= first.impact + HOLD_AFTER
+			local firstHold = first.holdAfter or HOLD_AFTER
+			local finished = nowServer >= first.impact + firstHold
 			local preempt = false
 			if #parryQueue >= 2 and nowServer >= first.impact then
 				local second = parryQueue[2]
 				local secondPrep = second.impact - (second.releaseLead or RELEASE_LEAD)
-				if nowServer >= secondPrep and secondPrep <= first.impact + HOLD_AFTER then
+				if nowServer >= secondPrep and secondPrep <= first.impact + firstHold then
 					preempt = true
 				end
 			end
@@ -682,6 +759,7 @@ local function initCombat()
 				p.released = false
 				p.ok = false
 				p.lastTry = nil
+				p.lastPreTry = nil
 				if holding or (character() and character():GetAttribute("Blocking") == true) then
 					releaseNow()
 				end
@@ -690,7 +768,17 @@ local function initCombat()
 			local ahead = p.impact - nowServer
 			local releaseLead = p.releaseLead or RELEASE_LEAD
 			local pressLead = p.pressLead or PRESS_LEAD
-			if ahead <= releaseLead + 0.06 and ahead >= -0.06 then
+			if p.heavy and not p.ok and ahead > pressLead + 0.035 then
+				local c = character()
+				if not holding or not c or c:GetAttribute("Blocking") ~= true then
+					if p.lastPreTry == nil or os.clock() - p.lastPreTry >= 0.03 then
+						p.lastPreTry = os.clock()
+						snapFace(p.char)
+						pressNow()
+					end
+				end
+			end
+			if (p.heavy or ahead <= releaseLead + 0.06) and ahead >= -0.06 then
 				snapFace(p.char)
 			end
 			if not p.released and ahead <= releaseLead then
@@ -1023,8 +1111,11 @@ local function initCombat()
 			end
 			local now = Workspace:GetServerTimeNow()
 			if slot == "M2" then
-				if S.dodgeOn or S.parryOn then
-					onHeavyThreat(char, "anim:M2")
+				if S.parryOn then
+					scheduleParry(m2AnimImpactOf(char, track, true), char, "M2:anim", true)
+				end
+				if S.dodgeOn then
+					scheduleDodge(m2AnimImpactOf(char, track, false), char, "anim:M2")
 				end
 			elseif slot == "GRAB" then
 				if S.dodgeOn then
