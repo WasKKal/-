@@ -73,9 +73,6 @@ local SKIP_ANIMATION = {
 }
 
 
-
-
-
 local function resolveParent()
 	local function canHost(c)
 		if typeof(c) ~= "Instance" then return false end
@@ -98,7 +95,6 @@ local function resolveParent()
 	return CoreGui
 end
 
--- ===== 远端加载 UI 模块（加载动画 / 顶部提示 / 手动搜索） =====
 local UI
 do
 	local UI_RAW = "https://raw.githubusercontent.com/WasKKal/-/main/Ling_LoaderUI.lua"

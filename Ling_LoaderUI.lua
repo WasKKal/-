@@ -1,4 +1,3 @@
--- 凌脚本 · 本地自包含 UI（加载动画 + 顶部提示 + 手动搜索），不依赖任何远端动画库
 local CoreGui = game:GetService("CoreGui")
 local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
@@ -7,7 +6,6 @@ local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 
--- 探测候选容器是否真的能挂上实例（不抛错且 Parent 回挂成功）
 local function canHost(candidate)
 	if typeof(candidate) ~= "Instance" then return false end
 	local probe = Instance.new("Folder")
@@ -17,7 +15,6 @@ local function canHost(candidate)
 	return ok
 end
 
--- 依次尝试 gethui → getgenv().gethui → CoreGui → PlayerGui；解决部分执行器父容器不可写导致 UI 不显示
 local function resolveParent()
 	local candidates = {}
 	local okHui, hui = pcall(function() return type(gethui) == "function" and gethui() or nil end)
@@ -65,7 +62,6 @@ end
 local ACCENT = Color3.fromHex("#0091FF")
 local ACCENT_2 = Color3.fromHex("#37E6FF")
 
--- ======================= 顶部已加载提示 =======================
 function LocalUI.createSimpleTopUI(gameId, scripts, onPick)
 	destroyOld("Ling_SimpleTopUI")
 
@@ -142,7 +138,6 @@ function LocalUI.createSimpleTopUI(gameId, scripts, onPick)
 	end)
 end
 
--- ======================= 手动搜索窗 =======================
 function LocalUI.createManualSearchUI(gameId, scripts, onPick)
 	destroyOld("Ling_ManualSearchUI")
 
@@ -200,7 +195,6 @@ function LocalUI.createManualSearchUI(gameId, scripts, onPick)
 		gui:Destroy()
 	end)
 
-	-- 拖拽
 	local dragging, dragStart, winStart = false, nil, nil
 	header.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -364,7 +358,6 @@ function LocalUI.createManualSearchUI(gameId, scripts, onPick)
 	rebuild()
 end
 
--- ======================= 加载窗口（居中 + 背景图 + 雪花 + 进度条） =======================
 local LoadingAnimation = {}
 LoadingAnimation.__index = LoadingAnimation
 
