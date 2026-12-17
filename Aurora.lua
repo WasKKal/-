@@ -6,8 +6,9 @@ local localPlayer = Players.LocalPlayer
 
 local function loadWindUI()
 	local urls = {
-		"https://raw.githubusercontent.com/WasKKal/-/main/WindQW.lua",
-		"https://raw.githubusercontent.com/WasKKal/Axiom-UI-Library/main/WindUI.lua",
+		"https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
+		"https://gh-proxy.com/https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
+		"https://raw.githubusercontent.com/Footagesus/WindUI/main/main.lua",
 	}
 	for _, u in ipairs(urls) do
 		local ok, mod = pcall(function()
