@@ -6,8 +6,8 @@ local localPlayer = Players.LocalPlayer
 
 local function loadWindUI()
 	local urls = {
-		"https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
 		"https://gh-proxy.com/https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
+		"https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
 		"https://raw.githubusercontent.com/Footagesus/WindUI/main/main.lua",
 	}
 	for _, u in ipairs(urls) do
@@ -52,7 +52,7 @@ local Window = WindUI:CreateWindow({
 	Theme = "Dark",
 	NewElements = true,
 	OpenButton = { Enabled = true },
-	Topbar = { ButtonsType = "Mac" },
+	Topbar = { Height = 52, ButtonsType = "Mac" },
 })
 
 local tab = Window:Tab({ Title = "主功能", Icon = "shield" })
