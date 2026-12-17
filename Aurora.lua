@@ -136,16 +136,24 @@ local function initCombat()
 	pcall(function()
 		AnimUtils = require(ReplicatedStorage:WaitForChild("Shared", 5):WaitForChild("Utils", 5):WaitForChild("CombatAnimationUtils", 5))
 	end)
+	local CombatUtils
+	pcall(function()
+		CombatUtils = require(ReplicatedStorage:WaitForChild("Packages", 5):WaitForChild("CombatUtils", 5))
+	end)
 
 	local RANGE = 12
-	local RELEASE_LEAD = 0.145
-	local PRESS_LEAD = 0.10
+	local RELEASE_LEAD = 0.16
+	local PRESS_LEAD = 0.085
 	local EARLY = 0.04
+	local DODGE_LEAD = 0.15
+	local PRESS_RETRY = 0.028
 
 	local parryReadyAt = 0
 	local shieldUntil = 0
 	local holding = false
 	local repressToken = 0
+	local pendingParry = nil
+	local pendingDodge = nil
 	local savedRotation = nil
 	local lastLog = 0
 	local stats = { windup = 0, press = 0, perfect = 0, blocked = 0 }
@@ -238,20 +246,29 @@ local function initCombat()
 	end
 
 	local function pressNow()
+		local c = character()
 		if holding then
-			return
+			if not c or c:GetAttribute("Blocking") == true then
+				return true
+			end
+			holding = false
 		end
-		holding = true
 		if Block and Block.Block then
 			pcall(Block.Block)
+			holding = c ~= nil and c:GetAttribute("Blocking") == true
 		else
 			rawPress()
+			holding = true
 		end
-		stats.press += 1
+		if holding then
+			stats.press += 1
+		end
+		return holding
 	end
 
 	local function releaseNow()
-		if not holding then
+		local c = character()
+		if not holding and not (c and c:GetAttribute("Blocking") == true) then
 			return
 		end
 		holding = false
@@ -264,6 +281,8 @@ local function initCombat()
 
 	combatApi.release = function()
 		repressToken += 1
+		pendingParry = nil
+		pendingDodge = nil
 		releaseNow()
 		releaseFacing()
 	end
@@ -295,30 +314,18 @@ local function initCombat()
 		end
 		local now = Workspace:GetServerTimeNow()
 		local ahead = impact - now
-		if ahead < -0.2 or ahead > 1.5 then
+		if ahead < -0.15 or ahead > 1.5 then
 			return
 		end
-		repressToken += 1
-		local token = repressToken
-		task.delay(math.max(ahead - RELEASE_LEAD, 0), function()
-			if repressToken ~= token or not S.parryOn then
-				return
-			end
-			releaseNow()
-		end)
-		task.delay(math.max(ahead - PRESS_LEAD, 0), function()
-			if repressToken ~= token or not S.parryOn then
-				return
-			end
-			snapFace(char)
-			pressNow()
-		end)
-		task.delay(math.max(ahead + 0.05, 0), function()
-			if repressToken ~= token then
-				return
-			end
-			releaseNow()
-		end)
+		pendingParry = {
+			impact = impact,
+			char = char,
+			tag = tag or "M1Windup",
+			released = false,
+			ok = false,
+			lastTry = nil,
+			ahead0 = ahead,
+		}
 		log("%s 命中点 %.3fs 后 · 按键", tag or "M1Windup", ahead)
 	end
 
@@ -326,6 +333,7 @@ local function initCombat()
 		if not S.parryOn then
 			return
 		end
+		pendingParry = nil
 		local now = Workspace:GetServerTimeNow()
 		if now + seconds > shieldUntil then
 			shieldUntil = now + seconds
@@ -361,19 +369,63 @@ local function initCombat()
 		return nil
 	end
 
+	local function netLatency()
+		local ok, value = pcall(function()
+			return localPlayer:GetNetworkPing()
+		end)
+		if ok and typeof(value) == "number" and value > 0 then
+			return math.min(value, 0.12)
+		end
+		return 0
+	end
+
 	local function m2DelayOf(char)
-		if Config then
-			local key = styleOf(char)
-			if key then
-				local ok, value = pcall(function()
-					return Config.GetStyleM2HitboxDelay(key, false)
-				end)
-				if ok and typeof(value) == "number" and value > 0 and value < 3 then
-					return value
+		local key = styleOf(char)
+		if Config and key then
+			local ok, value = pcall(function()
+				local raw = Config.GetStyleM2HitboxDelay(key, char:GetAttribute("HakariM2DoubleWindow") == true, char:GetAttribute("M2VariantId"))
+				if typeof(raw) ~= "number" or raw <= 0 or raw > 4 then
+					return nil
 				end
+				local speed = 1
+				if CombatUtils and CombatUtils.GetCharacterAttackSpeedMultiplier then
+					local mul = CombatUtils.GetCharacterAttackSpeedMultiplier(char)
+					if typeof(mul) == "number" and mul > 0 then
+						speed = mul
+					end
+				end
+				if Config.CapStyleM2HeightSpeed then
+					local okCap, capped = pcall(Config.CapStyleM2HeightSpeed, key, speed)
+					if okCap and typeof(capped) == "number" and capped > 0 then
+						speed = capped
+					end
+				end
+				if Config.GetStyleNumber then
+					local okNum, swing = pcall(Config.GetStyleNumber, key, "M2SwingSpeed", 1)
+					if okNum and typeof(swing) == "number" and swing > 0 then
+						speed = speed * swing
+					end
+				end
+				local delay = raw
+				if Config.GetScaledHitboxDelay then
+					local okScale, scaled = pcall(Config.GetScaledHitboxDelay, raw, speed)
+					if okScale and typeof(scaled) == "number" and scaled > 0 and scaled < 4 then
+						delay = scaled
+					end
+				elseif speed > 0.05 then
+					delay = raw / speed
+				end
+				delay = delay - netLatency()
+				if delay < 0.08 then
+					delay = 0.08
+				end
+				return delay
+			end)
+			if ok and typeof(value) == "number" and value > 0 and value < 4 then
+				return value
 			end
 		end
-		return 0.45
+		return 0.42
 	end
 
 	local function dodgeNow()
@@ -408,16 +460,63 @@ local function initCombat()
 		end
 		dodgeAt = os.clock() + 0.35
 		dodgeToken += 1
-		local token = dodgeToken
-		task.delay(math.max(ahead - 0.09, 0), function()
-			if dodgeToken ~= token or not S.dodgeOn then
-				return
-			end
-			if dodgeNow() then
-				log("%s 重击闪避 (提前 %.2fs)", tag, math.max(ahead, 0))
-			end
-		end)
+		local triggerAt = impact - DODGE_LEAD
+		if triggerAt < now then
+			triggerAt = now
+		end
+		pendingDodge = {
+			triggerAt = triggerAt,
+			ahead0 = ahead,
+			tag = tag or "M2",
+			token = dodgeToken,
+		}
 	end
+
+	RunService.Heartbeat:Connect(function()
+		local nowServer = Workspace:GetServerTimeNow()
+		if pendingDodge then
+			local d = pendingDodge
+			if not S.dodgeOn then
+				pendingDodge = nil
+			elseif nowServer >= d.triggerAt then
+				pendingDodge = nil
+				pendingParry = nil
+				releaseNow()
+				if dodgeNow() then
+					log("%s 重击闪避 (提前 %.2fs)", d.tag, math.max(d.ahead0, 0))
+				end
+			end
+		end
+		if pendingParry then
+			local p = pendingParry
+			if not S.parryOn then
+				pendingParry = nil
+			else
+				local ahead = p.impact - nowServer
+				if not p.released and ahead <= RELEASE_LEAD then
+					p.released = true
+					if holding then
+						releaseNow()
+					end
+				end
+				if p.released and not p.ok and ahead <= PRESS_LEAD and ahead >= -0.015 then
+					if p.lastTry == nil or os.clock() - p.lastTry >= PRESS_RETRY then
+						p.lastTry = os.clock()
+						snapFace(p.char)
+						if pressNow() then
+							p.ok = true
+						end
+					end
+				end
+				if ahead <= -0.04 then
+					if p.ok then
+						releaseNow()
+					end
+					pendingParry = nil
+				end
+			end
+		end
+	end)
 
 	local function resolveByName(name)
 		if typeof(name) ~= "string" then
@@ -453,7 +552,7 @@ local function initCombat()
 		end
 		local now = Workspace:GetServerTimeNow()
 		local impact
-		if typeof(endAt) == "number" and endAt - now > 0.02 and endAt - now < 1.2 then
+		if typeof(endAt) == "number" and endAt - now > -0.12 and endAt - now < 1.2 then
 			impact = endAt - EARLY
 		elseif typeof(startAt) == "number" and typeof(hitDelay) == "number" then
 			local sp = (typeof(speed) == "number" and speed > 0.05) and speed or 1
@@ -561,14 +660,14 @@ local function initCombat()
 		watchedChar = char
 		char:GetAttributeChangedSignal("PerfectBlocking"):Connect(function()
 			if char:GetAttribute("PerfectBlocking") == true then
-				parryReadyAt = os.clock() + 0.55
+				parryReadyAt = os.clock() + 0.3
 				stats.perfect += 1
 				log("本机 PerfectBlocking=true #%d", stats.perfect)
 			end
 		end)
 		char:GetAttributeChangedSignal("Parried"):Connect(function()
 			if char:GetAttribute("Parried") == true then
-				parryReadyAt = os.clock() + 0.55
+				parryReadyAt = os.clock() + 0.3
 				log("本机 Parried=true")
 			end
 		end)
