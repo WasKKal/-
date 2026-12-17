@@ -864,30 +864,38 @@ if currentGameName and SKIP_ANIMATION[currentGameName] then
 end
 
 task.spawn(function()
-    local anim = UI.LoadingAnimation.new()
-    anim:updateProgress(10, "正在准备...", "初始化完成", false)
-    task.wait(0.2)
-    anim:updateProgress(40, "检测游戏服务器...", "正在获取游戏信息", false)
-    task.wait(0.3)
-    if currentGame then
-        anim:updateProgress(60, "加载脚本中...", currentGame[1], false)
+    local ok, err = pcall(function()
+        local anim = UI.LoadingAnimation.new()
+        anim:updateProgress(10, "正在准备...", "初始化完成", false)
+        task.wait(0.2)
+        anim:updateProgress(40, "检测游戏服务器...", "正在获取游戏信息", false)
         task.wait(0.3)
-        local success, err = pcall(function() loadScript(currentGame[2]) end)
-        if success then
-            anim:updateProgress(100, "加载完成！", "已注入：" .. currentGame[1], false)
+        if currentGame then
+            anim:updateProgress(60, "加载脚本中...", currentGame[1], false)
+            task.wait(0.3)
+            local success, lerr = pcall(function() loadScript(currentGame[2]) end)
+            if success then
+                anim:updateProgress(100, "加载完成！", "已注入：" .. currentGame[1], false)
+            else
+                anim:forceCleanupRainbow()
+                anim:updateProgress(85, "执行失败", tostring(lerr), false)
+                StarterGui:SetCore("SendNotification", { Title = "加载失败", Text = tostring(lerr), Duration = 3 })
+            end
+            task.wait(0.5)
+            anim:fadeOutAndDestroy()
+            UI.createSimpleTopUI(GameId, GAME_SCRIPTS, function(file) loadScript(file) end)
         else
             anim:forceCleanupRainbow()
-            anim:updateProgress(85, "执行失败", tostring(err), false)
-            StarterGui:SetCore("SendNotification", { Title = "加载失败", Text = tostring(err), Duration = 3 })
+            anim:updateProgress(80, "未适配此游戏", "即将打开手动搜索", false)
+            task.wait(0.5)
+            anim:fadeOutAndDestroy()
+            UI.createManualSearchUI(GameId, GAME_SCRIPTS, function(file) loadScript(file) end)
         end
-        task.wait(0.5)
-        anim:fadeOutAndDestroy()
-        UI.createSimpleTopUI(GameId, GAME_SCRIPTS, function(file) loadScript(file) end)
-    else
-        anim:forceCleanupRainbow()
-        anim:updateProgress(80, "未适配此游戏", "即将打开手动搜索", false)
-        task.wait(0.5)
-        anim:fadeOutAndDestroy()
-        UI.createManualSearchUI(GameId, GAME_SCRIPTS, function(file) loadScript(file) end)
+    end)
+    if not ok then
+        warn("[凌脚本] loader 动画异常: " .. tostring(err))
+        pcall(function()
+            StarterGui:SetCore("SendNotification", { Title = "凌脚本", Text = "loader 异常: " .. tostring(err), Duration = 6 })
+        end)
     end
 end)
