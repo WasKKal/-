@@ -368,7 +368,10 @@ end
 local LoadingAnimation = {}
 LoadingAnimation.__index = LoadingAnimation
 
-local BG_IMAGE_URL = "https://aka.doubaocdn.com/s/rxW3C4W5ij"
+local BG_IMAGE_URLS = {
+	"https://raw.githubusercontent.com/WasKKal/-/main/Ling_LoadingBG.jpg",
+	"https://aka.doubaocdn.com/s/rxW3C4W5ij",
+}
 local BRAND_TITLE = "凌脚本 HUB"
 local BRAND_SUB = "Remote Loader | v1.5"
 local BRAND_FOOTER = "凌脚本 · Loading System"
@@ -376,10 +379,10 @@ local BRAND_FOOTER = "凌脚本 · Loading System"
 local WIN_W, WIN_H = 646, 378
 local BAR_X, BAR_Y, BAR_W, BAR_H = 22, 226, 588, 14
 
-local STEP_TIME = 0.5
-local STEP_HOLD = 0.35
-local FINAL_HOLD = 0.9
-local FADE_TIME = 0.35
+local STEP_TIME = 0.75
+local STEP_HOLD = 0.65
+local FINAL_HOLD = 1.4
+local FADE_TIME = 0.45
 
 local C_PURPLE_A = Color3.fromRGB(98, 74, 250)
 local C_PURPLE_B = Color3.fromRGB(146, 92, 255)
@@ -395,27 +398,30 @@ local function getEnv()
 end
 
 local function loadBgAsset()
-	local genv = getEnv()
-	local gca = genv and genv.getcustomasset
-	if type(gca) ~= "function" then
-		local ok, f = pcall(function() return getcustomasset end)
-		if ok then gca = f end
-	end
-	if type(gca) == "function" then
-		local ok, res = pcall(gca, BG_IMAGE_URL)
-		if ok and type(res) == "string" and #res > 0 then return res end
-	end
-	local wf = genv and genv.writefile
-	local gsa = genv and genv.getsynasset
-	if type(wf) == "function" and type(gsa) == "function" then
+	local getasset = getcustomasset or getsynasset
+	if type(getasset) ~= "function" or type(writefile) ~= "function" then return nil end
+	local req = (syn and syn.request) or (http and http.request) or http_request or request
+	for _, url in ipairs(BG_IMAGE_URLS) do
 		local ok, res = pcall(function()
-			local body = game:HttpGet(BG_IMAGE_URL, true)
-			if type(body) ~= "string" or #body < 1000 then return nil end
-			wf("ling_loading_bg.png", body)
-			return gsa("ling_loading_bg.png")
+			local imgData
+			if type(req) == "function" then
+				local r = req({ Url = url, Method = "GET" })
+				imgData = r and r.Body
+			end
+			if type(imgData) ~= "string" or #imgData < 1000 then
+				imgData = game:HttpGet(url, true)
+			end
+			if type(imgData) ~= "string" or #imgData < 1000 then return nil end
+			local fileName = "Ling_LoadingBG_" .. tostring(math.random(1000, 9999)) .. ".jpg"
+			writefile(fileName, imgData)
+			return getasset(fileName)
 		end)
 		if ok and type(res) == "string" and #res > 0 then return res end
 	end
+	local okd, resd = pcall(function()
+		if type(getcustomasset) == "function" then return getcustomasset(BG_IMAGE_URLS[1]) end
+	end)
+	if okd and type(resd) == "string" and #resd > 0 then return resd end
 	return nil
 end
 
@@ -524,10 +530,22 @@ function LoadingAnimation:_build()
 	bg.BorderSizePixel = 0
 	bg.ScaleType = Enum.ScaleType.Crop
 	bg.ZIndex = 2
-	bg.Image = loadBgAsset() or ""
+	bg.Image = ""
 	bg.Parent = win
 	corner(bg, 10)
 	self.bg = bg
+	local bgAsset = loadBgAsset()
+	if bgAsset then
+		bg.Image = bgAsset
+		bg.ImageTransparency = 1
+		task.spawn(function()
+			for i = 1, 16 do
+				if self.dead or bg.Parent == nil then break end
+				bg.ImageTransparency = 1 - i / 16
+				task.wait(0.025)
+			end
+		end)
+	end
 
 	local shade = Instance.new("Frame")
 	shade.Size = UDim2.new(1, 0, 1, 0)
@@ -723,7 +741,7 @@ function LoadingAnimation:_build()
 	local target = self.baseScale
 	uiScale.Scale = target * 0.92
 	task.spawn(function()
-		local dur = 0.24
+		local dur = 0.35
 		local t0 = os.clock()
 		while not self.dead and self.gui do
 			local e = math.min(1, (os.clock() - t0) / dur)
