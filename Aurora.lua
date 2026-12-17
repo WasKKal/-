@@ -35,6 +35,7 @@ local S = {
 	noStun = false,
 	parryOn = false,
 	dodgeOn = false,
+	acting = false,
 }
 local combatApi = {
 	release = function() end,
@@ -88,6 +89,16 @@ tab:Toggle({
 	Callback = function(state)
 		S.dodgeOn = state
 		notify(state and "重击自动闪避 已开启" or "重击自动闪避 已关闭")
+	end,
+})
+
+tab:Toggle({
+	Title = "演戏模式",
+	Desc = "自动防反概率降为 60%，只做普通格挡不触发完美格挡（重击闪避不受影响）",
+	Value = false,
+	Callback = function(state)
+		S.acting = state
+		notify(state and "演戏模式 已开启" or "演戏模式 已关闭")
 	end,
 })
 
@@ -147,6 +158,8 @@ local function initCombat()
 	local EARLY = 0.04
 	local DODGE_LEAD = 0.15
 	local PRESS_RETRY = 0.028
+	local ACT_PRESS_BASE = 0.20
+	local ACT_RATE = 0.6
 
 	local parryReadyAt = 0
 	local shieldUntil = 0
@@ -305,6 +318,16 @@ local function initCombat()
 		return true
 	end
 
+	local function netLatency()
+		local ok, value = pcall(function()
+			return localPlayer:GetNetworkPing()
+		end)
+		if ok and typeof(value) == "number" and value > 0 then
+			return math.min(value, 0.12)
+		end
+		return 0
+	end
+
 	local function scheduleParry(impact, char, tag)
 		if not S.parryOn then
 			return
@@ -317,6 +340,21 @@ local function initCombat()
 		if ahead < -0.15 or ahead > 1.5 then
 			return
 		end
+		local pressLead = PRESS_LEAD
+		local releaseLead = RELEASE_LEAD
+		if S.acting then
+			if math.random() >= ACT_RATE then
+				log("演戏模式 · 放弃本次防反 (%s)", tag or "M1Windup")
+				return
+			end
+			local latency = netLatency()
+			pressLead = ACT_PRESS_BASE + latency
+			if ahead < 0.125 + latency + 0.02 then
+				log("演戏模式 · 信号过晚放弃普通格挡 (%s)", tag or "M1Windup")
+				return
+			end
+			releaseLead = pressLead + 0.06
+		end
 		pendingParry = {
 			impact = impact,
 			char = char,
@@ -325,6 +363,8 @@ local function initCombat()
 			ok = false,
 			lastTry = nil,
 			ahead0 = ahead,
+			pressLead = pressLead,
+			releaseLead = releaseLead,
 		}
 		log("%s 命中点 %.3fs 后 · 按键", tag or "M1Windup", ahead)
 	end
@@ -367,16 +407,6 @@ local function initCombat()
 			return string.lower(key)
 		end
 		return nil
-	end
-
-	local function netLatency()
-		local ok, value = pcall(function()
-			return localPlayer:GetNetworkPing()
-		end)
-		if ok and typeof(value) == "number" and value > 0 then
-			return math.min(value, 0.12)
-		end
-		return 0
 	end
 
 	local function m2DelayOf(char)
@@ -432,7 +462,16 @@ local function initCombat()
 		if Evasive and Evasive.Evasive then
 			local ok = pcall(Evasive.Evasive)
 			if ok then
-				return true
+				local started = true
+				if Evasive.IsDashActive then
+					local okCheck, active = pcall(Evasive.IsDashActive)
+					if okCheck and active == false then
+						started = false
+					end
+				end
+				if started then
+					return true
+				end
 			end
 		end
 		if not server then
@@ -493,13 +532,15 @@ local function initCombat()
 				pendingParry = nil
 			else
 				local ahead = p.impact - nowServer
-				if not p.released and ahead <= RELEASE_LEAD then
+				local releaseLead = p.releaseLead or RELEASE_LEAD
+				local pressLead = p.pressLead or PRESS_LEAD
+				if not p.released and ahead <= releaseLead then
 					p.released = true
 					if holding then
 						releaseNow()
 					end
 				end
-				if p.released and not p.ok and ahead <= PRESS_LEAD and ahead >= -0.015 then
+				if p.released and not p.ok and ahead <= pressLead and ahead >= -0.015 then
 					if p.lastTry == nil or os.clock() - p.lastTry >= PRESS_RETRY then
 						p.lastTry = os.clock()
 						snapFace(p.char)
@@ -732,6 +773,13 @@ local function initCombat()
 		if not anim then
 			return nil
 		end
+		local own = string.lower(tostring(anim.Name or track.Name or ""))
+		if own == "m2" or own == "m2success" or own == "momentumm2" or own == "m2right" then
+			return "M2"
+		end
+		if own == "attacker" or own == "dirtyattacker" then
+			return "GRAB"
+		end
 		local node = anim.Parent
 		for _ = 1, 4 do
 			if not node then
@@ -790,6 +838,12 @@ local function initCombat()
 				if plr ~= localPlayer and plr.Character then
 					watchOther(plr.Character)
 					watchAnim(plr.Character)
+				end
+			end
+			for _, obj in ipairs(Workspace:GetChildren()) do
+				if obj:IsA("Model") and obj ~= character() and obj:FindFirstChildOfClass("Humanoid") then
+					watchOther(obj)
+					watchAnim(obj)
 				end
 			end
 			watchOwn(character())
