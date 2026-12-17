@@ -74,6 +74,7 @@ local SKIP_ANIMATION = {
 
 
 
+
 -- ===== 本地自包含 UI（加载动画/顶部提示/手动搜索），无远端依赖 =====
 -- 凌脚本 · 本地自包含 UI（加载动画 + 顶部提示 + 手动搜索），不依赖任何远端动画库
 local CoreGui = game:GetService("CoreGui")
@@ -82,6 +83,35 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
+
+-- 优先挂到 gethui()，其次 CoreGui；解决部分执行器 CoreGui 不可写入导致 UI 不显示
+local function resolveParent()
+	local ok, hui = pcall(function()
+		if type(gethui) == "function" then return gethui() end
+		local g = getgenv and getgenv()
+		if g and type(g.gethui) == "function" then return g.gethui() end
+		return nil
+	end)
+	if ok and typeof(hui) == "Instance" then return hui end
+	return CoreGui
+end
+
+local function destroyOld(name)
+	pcall(function()
+		local hui = nil
+		local okh, h = pcall(function()
+			if type(gethui) == "function" then return gethui() end
+			return nil
+		end)
+		if okh then hui = h end
+		for _, host in ipairs({ CoreGui, hui }) do
+			if host then
+				local old = host:FindFirstChild(name)
+				if old then old:Destroy() end
+			end
+		end
+	end)
+end
 
 local LocalUI = {}
 
@@ -97,14 +127,11 @@ local ACCENT_2 = Color3.fromHex("#37E6FF")
 
 -- ======================= 顶部已加载提示 =======================
 function LocalUI.createSimpleTopUI(gameId, scripts, onPick)
-	pcall(function()
-		local old = CoreGui:FindFirstChild("Ling_SimpleTopUI")
-		if old then old:Destroy() end
-	end)
+	destroyOld("Ling_SimpleTopUI")
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "Ling_SimpleTopUI"
-	gui.Parent = CoreGui
+	gui.Parent = resolveParent()
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.DisplayOrder = 99999
 	gui.IgnoreGuiInset = true
@@ -177,14 +204,11 @@ end
 
 -- ======================= 手动搜索窗 =======================
 function LocalUI.createManualSearchUI(gameId, scripts, onPick)
-	pcall(function()
-		local old = CoreGui:FindFirstChild("Ling_ManualSearchUI")
-		if old then old:Destroy() end
-	end)
+	destroyOld("Ling_ManualSearchUI")
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "Ling_ManualSearchUI"
-	gui.Parent = CoreGui
+	gui.Parent = resolveParent()
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.DisplayOrder = 99999
 	gui.IgnoreGuiInset = true
@@ -407,10 +431,7 @@ LoadingAnimation.__index = LoadingAnimation
 local RING_RADIUS = 44
 
 function LoadingAnimation.new()
-	pcall(function()
-		local old = CoreGui:FindFirstChild("凌脚本Loading")
-		if old then old:Destroy() end
-	end)
+	destroyOld("凌脚本Loading")
 
 	local self = setmetatable({}, LoadingAnimation)
 	self.originalBrightness = Lighting.Brightness
@@ -424,7 +445,7 @@ function LoadingAnimation.new()
 
 	self.gui = Instance.new("ScreenGui")
 	self.gui.Name = "凌脚本Loading"
-	self.gui.Parent = CoreGui
+	self.gui.Parent = resolveParent()
 	self.gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	self.gui.DisplayOrder = 999999
 	self.gui.ResetOnSpawn = false
@@ -732,13 +753,14 @@ local UI = LocalUI
 
 if getgenv()[LOADER_KEY] then
     pcall(function()
-        if CoreGui:FindFirstChild(BRAND .. "_AlreadyLoadedUI") then
-            CoreGui[BRAND .. "_AlreadyLoadedUI"]:Destroy()
+        for _, host in ipairs({ CoreGui, resolveParent() }) do
+            local old = host:FindFirstChild(BRAND .. "_AlreadyLoadedUI")
+            if old then old:Destroy() end
         end
     end)
     local gui = Instance.new("ScreenGui")
     gui.Name = BRAND .. "_AlreadyLoadedUI"
-    gui.Parent = CoreGui
+    gui.Parent = resolveParent()
     gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     gui.DisplayOrder = 99999
     gui.IgnoreGuiInset = true
