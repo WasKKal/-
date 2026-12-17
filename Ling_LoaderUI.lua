@@ -364,23 +364,86 @@ function LocalUI.createManualSearchUI(gameId, scripts, onPick)
 	rebuild()
 end
 
--- ======================= 炫酷加载动画 =======================
+-- ======================= 加载窗口（居中 + 背景图 + 雪花 + 进度条） =======================
 local LoadingAnimation = {}
 LoadingAnimation.__index = LoadingAnimation
 
-local RING_RADIUS = 44
+local BG_IMAGE_URL = "https://aka.doubaocdn.com/s/rxW3C4W5ij"
+local BRAND_TITLE = "凌脚本 HUB"
+local BRAND_SUB = "Remote Loader | v1.5"
+local BRAND_FOOTER = "凌脚本 · Loading System"
+
+local WIN_W, WIN_H = 646, 378
+local BAR_X, BAR_Y, BAR_W, BAR_H = 22, 226, 588, 14
+
+local STEP_TIME = 0.5
+local STEP_HOLD = 0.35
+local FINAL_HOLD = 0.9
+local FADE_TIME = 0.35
+
+local C_PURPLE_A = Color3.fromRGB(98, 74, 250)
+local C_PURPLE_B = Color3.fromRGB(146, 92, 255)
+local C_WHITE = Color3.fromRGB(255, 255, 255)
+
+local function getEnv()
+	local ok, g = pcall(function()
+		if type(getgenv) == "function" then return getgenv() end
+		return nil
+	end)
+	if ok and type(g) == "table" then return g end
+	return _G
+end
+
+local function loadBgAsset()
+	local genv = getEnv()
+	local gca = genv and genv.getcustomasset
+	if type(gca) ~= "function" then
+		local ok, f = pcall(function() return getcustomasset end)
+		if ok then gca = f end
+	end
+	if type(gca) == "function" then
+		local ok, res = pcall(gca, BG_IMAGE_URL)
+		if ok and type(res) == "string" and #res > 0 then return res end
+	end
+	local wf = genv and genv.writefile
+	local gsa = genv and genv.getsynasset
+	if type(wf) == "function" and type(gsa) == "function" then
+		local ok, res = pcall(function()
+			local body = game:HttpGet(BG_IMAGE_URL, true)
+			if type(body) ~= "string" or #body < 1000 then return nil end
+			wf("ling_loading_bg.png", body)
+			return gsa("ling_loading_bg.png")
+		end)
+		if ok and type(res) == "string" and #res > 0 then return res end
+	end
+	return nil
+end
+
+local function fadeSwap(lbl, text, base)
+	if type(text) ~= "string" or lbl.Text == text then return end
+	base = base or 0
+	lbl.Text = text
+	lbl.TextTransparency = 0.65
+	task.spawn(function()
+		for i = 1, 10 do
+			if lbl.Parent == nil then break end
+			lbl.TextTransparency = base + (0.65 - base) * (1 - i / 10)
+			task.wait(0.02)
+		end
+	end)
+end
 
 function LoadingAnimation.new()
 	destroyOld("凌脚本Loading")
 
 	local self = setmetatable({}, LoadingAnimation)
-	self.originalBrightness = Lighting.Brightness
-	self.originalAmbient = Lighting.Ambient
-	self.originalOutdoor = Lighting.OutdoorAmbient
 	self.conns = {}
-	self.orbits = {}
-	self.stuckAt = nil
-	self.isTimeout = false
+	self.queue = {}
+	self.snow = {}
+	self.shown = 0
+	self.closing = false
+	self.skipped = false
+	self.dead = false
 	self.startTime = tick()
 
 	self.gui = Instance.new("ScreenGui")
@@ -392,262 +455,429 @@ function LoadingAnimation.new()
 	self.gui.IgnoreGuiInset = true
 
 	self:_build()
-	self:_darken()
-	self:_heartbeat()
+	self:_buildSnow()
+	self:_startWorker()
 	return self
 end
 
 function LoadingAnimation:_build()
-	local bg = Instance.new("Frame")
-	bg.Size = UDim2.new(1, 0, 1, 0)
-	bg.BackgroundColor3 = Color3.fromRGB(5, 6, 10)
-	bg.BackgroundTransparency = 0.35
-	bg.BorderSizePixel = 0
-	bg.ZIndex = 1
-	bg.Parent = self.gui
-	self.bg = bg
+	local gui = self.gui
 
-	-- 背景氛围光晕（两团柔光）
-	local glowA = Instance.new("Frame")
-	glowA.Size = UDim2.new(0, 320, 0, 320)
-	glowA.Position = UDim2.new(0.5, -160, 0.5, -160)
-	glowA.BackgroundColor3 = ACCENT
-	glowA.BackgroundTransparency = 0.86
-	glowA.BorderSizePixel = 0
-	glowA.ZIndex = 1
-	glowA.Parent = self.gui
-	local ga = corner(glowA, 160)
-	self.glowA = glowA
+	local holder = Instance.new("Frame")
+	holder.Name = "Holder"
+	holder.BackgroundTransparency = 1
+	holder.Size = UDim2.new(0, WIN_W, 0, WIN_H)
+	holder.AnchorPoint = Vector2.new(0.5, 0.5)
+	holder.Position = UDim2.new(0.5, 0, 0.5, 0)
+	holder.ZIndex = 1
+	holder.Parent = gui
+	self.holder = holder
 
-	local glowB = Instance.new("Frame")
-	glowB.Size = UDim2.new(0, 220, 0, 220)
-	glowB.Position = UDim2.new(0.5, -110, 0.5, -110)
-	glowB.BackgroundColor3 = ACCENT_2
-	glowB.BackgroundTransparency = 0.9
-	glowB.BorderSizePixel = 0
-	glowB.ZIndex = 1
-	glowB.Parent = self.gui
-	corner(glowB, 110)
-	self.glowB = glowB
+	local uiScale = Instance.new("UIScale")
+	uiScale.Scale = 1
+	uiScale.Parent = holder
+	self.uiScale = uiScale
+	self.baseScale = 1
 
-	-- 中心卡片
-	local card = Instance.new("Frame")
-	card.Size = UDim2.new(0, 460, 0, 300)
-	card.Position = UDim2.new(0.5, -230, 0.5, -150)
-	card.BackgroundTransparency = 1
-	card.ZIndex = 3
-	card.Parent = self.gui
-	self.card = card
-
-	-- 环形轨道
-	local ring = Instance.new("Frame")
-	ring.Size = UDim2.new(0, RING_RADIUS * 2, 0, RING_RADIUS * 2)
-	ring.Position = UDim2.new(0.5, -RING_RADIUS, 0, 18)
-	ring.BackgroundTransparency = 1
-	ring.Parent = card
-
-	local ringTrack = Instance.new("Frame")
-	ringTrack.Size = UDim2.new(1, 0, 1, 0)
-	ringTrack.BackgroundTransparency = 1
-	ringTrack.Parent = ring
-	local ringStroke = Instance.new("UIStroke")
-	ringStroke.Thickness = 2
-	ringStroke.Color = Color3.fromRGB(60, 70, 90)
-	ringStroke.Parent = ringTrack
-
-	-- 轨道上的旋转光点（彗星 + 跟随残点）
-	local comet = Instance.new("Frame")
-	comet.Size = UDim2.new(0, 10, 0, 10)
-	comet.BackgroundColor3 = ACCENT_2
-	comet.BorderSizePixel = 0
-	comet.ZIndex = 4
-	comet.Parent = ring
-	corner(comet, 5)
-	self.comet = comet
-
-	for i = 1, 5 do
-		local trail = Instance.new("Frame")
-		trail.Size = UDim2.new(0, 7, 0, 7)
-		trail.BackgroundColor3 = ACCENT
-		trail.BackgroundTransparency = 0.5
-		trail.BorderSizePixel = 0
-		trail.ZIndex = 3
-		trail.Parent = ring
-		corner(trail, 4)
-		table.insert(self.orbits, trail)
+	local function fitScale()
+		local cam = workspace.CurrentCamera
+		local vw, vh = 1280, 720
+		if cam then vw, vh = cam.ViewportSize.X, cam.ViewportSize.Y end
+		local s = math.min(1, vw * 0.92 / WIN_W, vh * 0.92 / WIN_H)
+		if s <= 0 then s = 1 end
+		self.baseScale = s
+		if not self.introBusy then uiScale.Scale = s end
+	end
+	fitScale()
+	local cam = workspace.CurrentCamera
+	if cam then
+		local okc, conn = pcall(function()
+			return cam:GetPropertyChangedSignal("ViewportSize"):Connect(fitScale)
+		end)
+		if okc and conn then table.insert(self.conns, conn) end
 	end
 
-	-- 标题
-	local title = Instance.new("TextButton")
-	title.Size = UDim2.new(1, 0, 0, 52)
-	title.Position = UDim2.new(0, 0, 0, 110)
+	local shadow = Instance.new("Frame")
+	shadow.Size = UDim2.new(1, 0, 1, 0)
+	shadow.Position = UDim2.new(0, 0, 0, 7)
+	shadow.BackgroundColor3 = Color3.new(0, 0, 0)
+	shadow.BackgroundTransparency = 0.55
+	shadow.BorderSizePixel = 0
+	shadow.ZIndex = 1
+	shadow.Parent = holder
+	corner(shadow, 12)
+
+	local win = Instance.new("Frame")
+	win.Name = "Window"
+	win.Size = UDim2.new(1, 0, 1, 0)
+	win.BackgroundColor3 = Color3.fromRGB(16, 18, 30)
+	win.BorderSizePixel = 0
+	win.ClipsDescendants = true
+	win.ZIndex = 2
+	win.Parent = holder
+	corner(win, 10)
+	self.win = win
+
+	local bg = Instance.new("ImageLabel")
+	bg.Size = UDim2.new(1, 0, 1, 0)
+	bg.BackgroundTransparency = 1
+	bg.BorderSizePixel = 0
+	bg.ScaleType = Enum.ScaleType.Crop
+	bg.ZIndex = 2
+	bg.Image = loadBgAsset() or ""
+	bg.Parent = win
+	corner(bg, 10)
+	self.bg = bg
+
+	local shade = Instance.new("Frame")
+	shade.Size = UDim2.new(1, 0, 1, 0)
+	shade.BackgroundColor3 = Color3.fromRGB(8, 10, 20)
+	shade.BackgroundTransparency = 0.55
+	shade.BorderSizePixel = 0
+	shade.ZIndex = 3
+	shade.Parent = win
+	local sg = Instance.new("UIGradient")
+	sg.Rotation = 0
+	sg.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.12),
+		NumberSequenceKeypoint.new(0.55, 0.5),
+		NumberSequenceKeypoint.new(1, 0.85),
+	})
+	sg.Parent = shade
+	self.shade = shade
+
+	local bottom = Instance.new("Frame")
+	bottom.Size = UDim2.new(1, 0, 0, 150)
+	bottom.Position = UDim2.new(0, 0, 1, -150)
+	bottom.BackgroundColor3 = Color3.fromRGB(6, 8, 18)
+	bottom.BackgroundTransparency = 0.5
+	bottom.BorderSizePixel = 0
+	bottom.ZIndex = 3
+	bottom.Parent = win
+	local bg2 = Instance.new("UIGradient")
+	bg2.Rotation = 90
+	bg2.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(1, 0.15),
+	})
+	bg2.Parent = bottom
+	self.bottomShade = bottom
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(0, 400, 0, 40)
+	title.Position = UDim2.new(0, 26, 0, 22)
 	title.BackgroundTransparency = 1
-	title.Text = "凌脚本"
-	title.TextColor3 = Color3.new(1, 1, 1)
-	title.TextStrokeTransparency = 0.4
-	title.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	title.Text = BRAND_TITLE
+	title.TextColor3 = C_WHITE
+	title.TextStrokeColor3 = Color3.new(0, 0, 0)
+	title.TextStrokeTransparency = 0.7
+	title.TextSize = 30
 	title.Font = Enum.Font.GothamBold
-	title.TextSize = 40
-	title.TextXAlignment = Enum.TextXAlignment.Center
+	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.TextYAlignment = Enum.TextYAlignment.Center
-	title.AutoButtonColor = false
-	title.Parent = card
+	title.ZIndex = 6
+	title.Parent = win
 	self.title = title
-	title.MouseButton1Click:Connect(function()
-		if self.isTimeout then self:fadeOutAndDestroy() end
-	end)
 
-	local subtitle = Instance.new("TextLabel")
-	subtitle.Size = UDim2.new(1, 0, 0, 18)
-	subtitle.Position = UDim2.new(0, 0, 0, 162)
-	subtitle.BackgroundTransparency = 1
-	subtitle.Text = "L I N G   S C R I P T"
-	subtitle.TextColor3 = Color3.fromRGB(160, 170, 190)
-	subtitle.TextSize = 12
-	subtitle.Font = Enum.Font.Gotham
-	subtitle.TextXAlignment = Enum.TextXAlignment.Center
-	subtitle.Parent = card
+	local sub = Instance.new("TextLabel")
+	sub.Size = UDim2.new(0, 320, 0, 20)
+	sub.Position = UDim2.new(0, 28, 0, 80)
+	sub.BackgroundTransparency = 1
+	sub.Text = BRAND_SUB
+	sub.TextColor3 = C_WHITE
+	sub.TextTransparency = 0.4
+	sub.TextSize = 13
+	sub.Font = Enum.Font.Gotham
+	sub.TextXAlignment = Enum.TextXAlignment.Left
+	sub.TextYAlignment = Enum.TextYAlignment.Center
+	sub.ZIndex = 6
+	sub.Parent = win
+	self.subtitle = sub
 
-	-- 状态行 / 目标行
 	local status = Instance.new("TextLabel")
-	status.Size = UDim2.new(1, 0, 0, 24)
-	status.Position = UDim2.new(0, 0, 0, 196)
+	status.Size = UDim2.new(0, 470, 0, 24)
+	status.Position = UDim2.new(0, 28, 0, 180)
 	status.BackgroundTransparency = 1
-	status.Text = "初始化中..."
-	status.TextColor3 = Color3.new(1, 1, 1)
+	status.Text = "准备中..."
+	status.TextColor3 = C_WHITE
+	status.TextStrokeColor3 = Color3.new(0, 0, 0)
+	status.TextStrokeTransparency = 0.75
 	status.TextSize = 16
-	status.Font = Enum.Font.Gotham
-	status.TextXAlignment = Enum.TextXAlignment.Center
-	status.Parent = card
+	status.Font = Enum.Font.GothamMedium
+	status.TextXAlignment = Enum.TextXAlignment.Left
+	status.TextYAlignment = Enum.TextYAlignment.Center
+	status.ZIndex = 6
+	status.Parent = win
 	self.status = status
 
-	local target = Instance.new("TextLabel")
-	target.Size = UDim2.new(1, 0, 0, 20)
-	target.Position = UDim2.new(0, 0, 0, 222)
-	target.BackgroundTransparency = 1
-	target.Text = ""
-	target.TextColor3 = ACCENT_2
-	target.TextSize = 13
-	target.Font = Enum.Font.Gotham
-	target.TextXAlignment = Enum.TextXAlignment.Center
-	target.Parent = card
-	self.target = target
+	local percent = Instance.new("TextLabel")
+	percent.Size = UDim2.new(0, 90, 0, 24)
+	percent.Position = UDim2.new(0, BAR_X + BAR_W - 90, 0, 180)
+	percent.BackgroundTransparency = 1
+	percent.Text = "0%"
+	percent.TextColor3 = C_WHITE
+	percent.TextStrokeColor3 = Color3.new(0, 0, 0)
+	percent.TextStrokeTransparency = 0.75
+	percent.TextSize = 15
+	percent.Font = Enum.Font.GothamBold
+	percent.TextXAlignment = Enum.TextXAlignment.Right
+	percent.TextYAlignment = Enum.TextYAlignment.Center
+	percent.ZIndex = 6
+	percent.Parent = win
+	self.percent = percent
 
-	-- 进度条
-	local progressBg = Instance.new("Frame")
-	progressBg.Size = UDim2.new(1, -40, 0, 18)
-	progressBg.Position = UDim2.new(0, 20, 0, 256)
-	progressBg.BackgroundColor3 = Color3.fromRGB(40, 44, 56)
-	progressBg.BorderSizePixel = 0
-	progressBg.Parent = card
-	corner(progressBg, 9)
-	self.progressBg = progressBg
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(0, BAR_W, 0, BAR_H)
+	track.Position = UDim2.new(0, BAR_X, 0, BAR_Y)
+	track.BackgroundColor3 = Color3.fromRGB(54, 52, 66)
+	track.BackgroundTransparency = 0.12
+	track.BorderSizePixel = 0
+	track.ZIndex = 5
+	track.ClipsDescendants = true
+	track.Parent = win
+	corner(track, 7)
+	self.track = track
 
 	local fill = Instance.new("Frame")
 	fill.Size = UDim2.new(0, 0, 1, 0)
-	fill.BackgroundColor3 = ACCENT
+	fill.BackgroundColor3 = C_PURPLE_B
 	fill.BorderSizePixel = 0
-	fill.Parent = progressBg
-	corner(fill, 9)
-	self.progressFill = fill
+	fill.ZIndex = 6
+	fill.ClipsDescendants = true
+	fill.Parent = track
+	corner(fill, 7)
+	self.fill = fill
 
-	-- 扫光
+	local fgrad = Instance.new("UIGradient")
+	fgrad.Color = ColorSequence.new(C_PURPLE_A, C_PURPLE_B)
+	fgrad.Parent = fill
+	self.fillGrad = fgrad
+
 	local sheen = Instance.new("Frame")
-	sheen.Size = UDim2.new(0, 40, 1, 0)
+	sheen.Size = UDim2.new(0, 64, 1, 0)
+	sheen.Position = UDim2.new(0, -64, 0, 0)
 	sheen.BackgroundColor3 = Color3.new(1, 1, 1)
-	sheen.BackgroundTransparency = 0.7
+	sheen.BackgroundTransparency = 0.84
 	sheen.BorderSizePixel = 0
-	sheen.ZIndex = 2
+	sheen.ZIndex = 7
 	sheen.Parent = fill
 	self.sheen = sheen
 
-	local percent = Instance.new("TextLabel")
-	percent.Size = UDim2.new(0, 60, 0, 18)
-	percent.Position = UDim2.new(0.5, -30, 0, 280)
-	percent.BackgroundTransparency = 1
-	percent.Text = "0%"
-	percent.TextColor3 = Color3.new(1, 1, 1)
-	percent.TextSize = 15
-	percent.Font = Enum.Font.GothamBold
-	percent.TextXAlignment = Enum.TextXAlignment.Center
-	percent.Parent = card
-	self.percent = percent
-end
+	local sub2 = Instance.new("TextLabel")
+	sub2.Size = UDim2.new(0, 480, 0, 20)
+	sub2.Position = UDim2.new(0, 28, 0, 257)
+	sub2.BackgroundTransparency = 1
+	sub2.Text = ""
+	sub2.TextColor3 = C_WHITE
+	sub2.TextTransparency = 0.15
+	sub2.TextStrokeColor3 = Color3.new(0, 0, 0)
+	sub2.TextStrokeTransparency = 0.8
+	sub2.TextSize = 13
+	sub2.Font = Enum.Font.Gotham
+	sub2.TextXAlignment = Enum.TextXAlignment.Left
+	sub2.TextYAlignment = Enum.TextYAlignment.Center
+	sub2.ZIndex = 6
+	sub2.Parent = win
+	self.target = sub2
 
-function LoadingAnimation:_darken()
-	pcall(function()
-		Lighting.Brightness = 0.4
-		Lighting.Ambient = Color3.new(0.2, 0.2, 0.2)
-		Lighting.OutdoorAmbient = Color3.new(0.2, 0.2, 0.2)
+	local footer = Instance.new("TextLabel")
+	footer.Size = UDim2.new(0, 360, 0, 18)
+	footer.Position = UDim2.new(0, 28, 0, 324)
+	footer.BackgroundTransparency = 1
+	footer.Text = BRAND_FOOTER
+	footer.TextColor3 = C_WHITE
+	footer.TextTransparency = 0.45
+	footer.TextSize = 12
+	footer.Font = Enum.Font.Gotham
+	footer.TextXAlignment = Enum.TextXAlignment.Left
+	footer.TextYAlignment = Enum.TextYAlignment.Center
+	footer.ZIndex = 6
+	footer.Parent = win
+	self.footer = footer
+
+	local skip = Instance.new("TextButton")
+	skip.Size = UDim2.new(1, 0, 1, 0)
+	skip.BackgroundTransparency = 1
+	skip.Text = ""
+	skip.AutoButtonColor = false
+	skip.ZIndex = 30
+	skip.Parent = gui
+	skip.MouseButton1Click:Connect(function()
+		self:_skip()
 	end)
-end
+	self.skip = skip
 
-function LoadingAnimation:_heartbeat()
-	local angle = 0
-	local conn
-	conn = RunService.Heartbeat:Connect(function(dt)
-		if not self.gui or not self.gui.Parent then return end
-		angle = angle + dt * 2.6
-		local cx, cy = RING_RADIUS, RING_RADIUS
-		local px = cx + math.cos(angle) * RING_RADIUS
-		local py = cy + math.sin(angle) * RING_RADIUS
-		self.comet.Position = UDim2.new(0, px - 5, 0, py - 5)
-		for i, trail in ipairs(self.orbits) do
-			local a = angle - i * 0.18
-			trail.Position = UDim2.new(0, cx + math.cos(a) * RING_RADIUS - 3, 0, cy + math.sin(a) * RING_RADIUS - 3)
-		end
-		-- 光晕呼吸
-		local pulse = 0.84 + math.sin(tick() * 2.2) * 0.06
-		self.glowA.BackgroundTransparency = pulse
-		self.glowB.BackgroundTransparency = pulse + 0.04
-	end)
-	table.insert(self.conns, conn)
-
-	-- 扫光循环
 	task.spawn(function()
-		while self.gui and self.gui.Parent do
-			local tw = TweenService:Create(self.sheen, TweenInfo.new(1.1, Enum.EasingStyle.Quad), {
-				Position = UDim2.new(1, -40, 0, 0)
-			})
-			tw:Play()
-			task.wait(1.1)
-			self.sheen.Position = UDim2.new(0, -40, 0, 0)
-			task.wait(0.2)
-		end
-	end)
-
-	-- 卡死超时检测：60% 后停留 5 秒可点标题跳过
-	task.spawn(function()
-		while self.gui and self.gui.Parent do
-			task.wait(0.2)
-			if self.stuckAt and not self.isTimeout then
-				if tick() - self.stuckAt >= 5 then
-					self.isTimeout = true
-					pcall(function()
-						self.title.TextColor3 = Color3.fromRGB(255, 80, 80)
-						task.wait(0.5)
-						self.title.Text = "已超时，点此跳过动画"
-					end)
-					break
-				end
+		local born = os.clock()
+		while not self.dead and self.gui do
+			local w = self.fill.Size.X.Scale * BAR_W
+			if w > 1 then
+				local x = ((os.clock() - born) % 1.1) / 1.1
+				self.sheen.Position = UDim2.new(0, -64 + x * (w + 64), 0, 0)
 			end
+			RunService.Heartbeat:Wait()
 		end
 	end)
+
+	self.introBusy = true
+	local target = self.baseScale
+	uiScale.Scale = target * 0.92
+	task.spawn(function()
+		local dur = 0.24
+		local t0 = os.clock()
+		while not self.dead and self.gui do
+			local e = math.min(1, (os.clock() - t0) / dur)
+			local s = 1 - (1 - e) * (1 - e)
+			uiScale.Scale = target * (0.92 + 0.08 * s)
+			if e >= 1 then break end
+			RunService.Heartbeat:Wait()
+		end
+		if not self.dead then uiScale.Scale = target end
+		self.introBusy = false
+	end)
+end
+
+function LoadingAnimation:_buildSnow()
+	local layer = Instance.new("Frame")
+	layer.Size = UDim2.new(1, 0, 1, 0)
+	layer.BackgroundTransparency = 1
+	layer.ZIndex = 4
+	layer.Parent = self.win
+	self.snowLayer = layer
+
+	for i = 1, 30 do
+		local f = Instance.new("Frame")
+		local base = math.random(2, 4)
+		if math.random() < 0.2 then base = base + math.random(2, 4) end
+		local size = base
+		f.Size = UDim2.new(0, size, 0, size)
+		f.BackgroundColor3 = C_WHITE
+		f.BackgroundTransparency = 0.1 + math.random() * 0.55
+		f.BorderSizePixel = 0
+		f.ZIndex = 4
+		f.Parent = layer
+		corner(f, math.floor(size / 2) + 1)
+		local x = math.random() * WIN_W
+		local y = math.random() * WIN_H
+		f.Position = UDim2.new(0, x, 0, y)
+		self.snow[i] = {
+			f = f,
+			x = x,
+			y = y,
+			speed = 22 + math.random() * 48,
+			drift = -8 - math.random() * 12,
+			phase = math.random() * math.pi * 2,
+			sway = 4 + math.random() * 8,
+			swaySpeed = 0.6 + math.random() * 1.5,
+		}
+	end
+
+	local hb = RunService.Heartbeat:Connect(function(dt)
+		if self.dead or not self.gui then return end
+		for i = 1, #self.snow do
+			local s = self.snow[i]
+			s.phase = s.phase + dt * s.swaySpeed
+			s.y = s.y + s.speed * dt
+			s.x = s.x + (s.drift + math.sin(s.phase) * s.sway) * dt
+			if s.y > WIN_H + 12 then
+				s.y = -12
+				s.x = math.random() * WIN_W
+			end
+			if s.x < -12 then s.x = WIN_W + 12 end
+			if s.x > WIN_W + 12 then s.x = -12 end
+			s.f.Position = UDim2.new(0, s.x, 0, s.y)
+		end
+	end)
+	table.insert(self.conns, hb)
+end
+
+function LoadingAnimation:_setBar(p)
+	p = math.clamp(p, 0, 100)
+	self.fill.Size = UDim2.new(p / 100, 0, 1, 0)
+	self.percent.Text = tostring(math.floor(p + 0.5)) .. "%"
+end
+
+function LoadingAnimation:_playItem(item)
+	local pct = item.pct or self.shown
+	if item.l1 then fadeSwap(self.status, tostring(item.l1), 0) end
+	if item.l2 then fadeSwap(self.target, tostring(item.l2), 0.15) end
+
+	local from = self.shown
+	local delta = math.abs(pct - from)
+	if delta < 0.01 then
+		self:_setBar(pct)
+		self.shown = pct
+		return
+	end
+
+	local dur = STEP_TIME + delta / 100 * 0.6
+	local t0 = os.clock()
+	while true do
+		local e = math.min(1, (os.clock() - t0) / dur)
+		local s = 1 - (1 - e) * (1 - e)
+		self:_setBar(from + (pct - from) * s)
+		if e >= 1 or self.skipped or self.dead then break end
+		RunService.Heartbeat:Wait()
+	end
+	if not self.skipped and not self.dead then
+		self:_setBar(pct)
+		self.shown = pct
+	end
+end
+
+function LoadingAnimation:_snapTo(item)
+	if not item then return end
+	if item.l1 then self.status.Text = tostring(item.l1); self.status.TextTransparency = 0 end
+	if item.l2 then self.target.Text = tostring(item.l2); self.target.TextTransparency = 0.15 end
+	self:_setBar(item.pct or 0)
+	self.shown = item.pct or 0
+end
+
+function LoadingAnimation:_skip()
+	if self.skipped or self.dead then return end
+	self.skipped = true
+	local last = self.queue[#self.queue]
+	self.queue = {}
+	if last then self:_snapTo(last) end
 end
 
 function LoadingAnimation:updateProgress(percent, line1, line2, _flag)
-	if not self.gui or not self.gui.Parent then return false end
-	if tonumber(percent) and tonumber(percent) >= 60 and not self.stuckAt then
-		self.stuckAt = tick()
-	end
-	if line1 then self.status.Text = tostring(line1) end
-	if line2 then self.target.Text = tostring(line2) end
-	if type(percent) == "number" then
-		self.progressFill:TweenSize(UDim2.new(math.clamp(percent, 0, 100) / 100, 0, 1, 0),
-			Enum.EasingDirection.Out, Enum.EasingStyle.Linear, 0.3, true)
-		self.percent.Text = math.floor(percent) .. "%"
+	if not self.gui or self.dead then return false end
+	local p = tonumber(percent)
+	if p then
+		p = math.clamp(p, 0, 100)
+		local item = { pct = p, l1 = line1, l2 = line2 }
+		if #self.queue >= 6 then
+			self.queue[#self.queue] = item
+		else
+			table.insert(self.queue, item)
+		end
+	elseif type(line1) == "string" or type(line2) == "string" then
+		table.insert(self.queue, { pct = self.shown, l1 = line1, l2 = line2 })
 	end
 	return true
+end
+
+function LoadingAnimation:_startWorker()
+	task.spawn(function()
+		while not self.dead and not self.skipped do
+			if self.closing and #self.queue == 0 then break end
+			local item = table.remove(self.queue, 1)
+			if item then
+				self:_playItem(item)
+				if self.dead or self.skipped then break end
+				local hold = (item.pct >= 100) and FINAL_HOLD or STEP_HOLD
+				local t0 = os.clock()
+				while os.clock() - t0 < hold and not self.dead and not self.skipped do
+					RunService.Heartbeat:Wait()
+				end
+			else
+				RunService.Heartbeat:Wait()
+			end
+		end
+		if self.dead then return end
+		self:_doFade()
+	end)
 end
 
 function LoadingAnimation:forceCleanupRainbow()
@@ -657,32 +887,47 @@ function LoadingAnimation:forceCleanupRainbow()
 	end)
 end
 
-function LoadingAnimation:_restoreLighting()
-	pcall(function()
-		Lighting.Brightness = self.originalBrightness
-		Lighting.Ambient = self.originalAmbient
-		Lighting.OutdoorAmbient = self.originalOutdoor
+function LoadingAnimation:_doFade()
+	if self.dead then return end
+	self.dead = true
+	self:forceCleanupRainbow()
+	local gui = self.gui
+	if not gui then return end
+	self.gui = nil
+	local els = {}
+	for _, d in ipairs(gui:GetDescendants()) do
+		if d:IsA("TextLabel") or d:IsA("TextButton") then
+			table.insert(els, { d, "TextTransparency", d.TextTransparency })
+		elseif d:IsA("Frame") then
+			table.insert(els, { d, "BackgroundTransparency", d.BackgroundTransparency })
+		elseif d:IsA("ImageLabel") then
+			table.insert(els, { d, "ImageTransparency", d.ImageTransparency })
+		end
+	end
+	local uiScale = self.uiScale
+	local base = self.baseScale
+	task.spawn(function()
+		local n = 14
+		local dt = FADE_TIME / n
+		for i = 1, n do
+			local a = i / n
+			for _, e in ipairs(els) do
+				pcall(function()
+					e[1][e[2]] = math.min(1, e[3] + a * (1 - e[3]))
+				end)
+			end
+			if uiScale then
+				pcall(function() uiScale.Scale = base * (1 - a * 0.04) end)
+			end
+			task.wait(dt)
+		end
+		pcall(function() gui:Destroy() end)
 	end)
 end
 
 function LoadingAnimation:fadeOutAndDestroy()
-	if not self.gui then return end
-	self:forceCleanupRainbow()
-	task.spawn(function()
-		local parts = { self.title, self.status, self.target, self.percent }
-		for i = 1, 20 do
-			local a = i / 20
-			for _, el in ipairs(parts) do
-				if el then el.TextTransparency = a end
-			end
-			self.bg.BackgroundTransparency = 0.35 + a * 0.65
-			self.progressBg.BackgroundTransparency = 0.1 + a * 0.9
-			self.progressFill.BackgroundTransparency = a
-			task.wait(0.012)
-		end
-		self:_restoreLighting()
-		pcall(function() if self.gui then self.gui:Destroy() end end)
-	end)
+	if self.dead or self.closing then return end
+	self.closing = true
 end
 
 LoadingAnimation.destroy = LoadingAnimation.fadeOutAndDestroy

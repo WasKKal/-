@@ -101,12 +101,10 @@ end
 -- ===== 远端加载 UI 模块（加载动画 / 顶部提示 / 手动搜索） =====
 local UI
 do
-	local UI_URLS = {
-		"https://raw.githubusercontent.com/WasKKal/-/main/Ling_LoaderUI.lua",
-		"https://gh-proxy.com/https://raw.githubusercontent.com/WasKKal/-/main/Ling_LoaderUI.lua",
-	}
+	local UI_RAW = "https://raw.githubusercontent.com/WasKKal/-/main/Ling_LoaderUI.lua"
 	local uiErr = nil
-	for _, u in ipairs(UI_URLS) do
+	for _ = 1, 3 do
+		local u = UI_RAW .. "?_=" .. tostring(os.time()) .. tostring(math.random(10000, 99999))
 		local ok, mod = pcall(function()
 			local body = game:HttpGet(u, true)
 			if type(body) ~= "string" or #body < 1000 then return nil end
