@@ -47,6 +47,8 @@ local function notify(text)
 	end)
 end
 
+local BG_URL = "https://raw.githubusercontent.com/WasKKal/-/main/Aurora_BG.jpg?v=1"
+
 local Window = WindUI:CreateWindow({
 	Title = "Aurora公会",
 	Folder = "Aurora公会",
@@ -54,6 +56,8 @@ local Window = WindUI:CreateWindow({
 	NewElements = true,
 	OpenButton = { Enabled = true },
 	Topbar = { Height = 52, ButtonsType = "Mac" },
+	Background = BG_URL,
+	BackgroundImageTransparency = 0,
 })
 
 local tab = Window:Tab({ Title = "主功能", Icon = "shield" })
