@@ -75,7 +75,7 @@ tab:Toggle({
 
 tab:Toggle({
 	Title = "自动防反",
-	Desc = "GaKuran 服务端信号预判格挡（12 studs 内）",
+	Desc = "M1 / M2 服务端信号预判格挡（12 studs 内）",
 	Value = false,
 	Callback = function(state)
 		S.parryOn = state
@@ -452,7 +452,7 @@ local function initCombat()
 		return nil
 	end
 
-	local function m2DelayOf(char, variantOverride)
+	local function m2DelayOf(char, variantOverride, oneWayOnly)
 		local key = styleOf(char)
 		if Config and key then
 			local ok, value = pcall(function()
@@ -492,7 +492,11 @@ local function initCombat()
 				elseif speed > 0.05 then
 					delay = raw / speed
 				end
-				delay = delay - netLatency()
+				local lag = netLatency()
+				if oneWayOnly then
+					lag *= 0.5
+				end
+				delay = delay - lag
 				if delay < 0.08 then
 					delay = 0.08
 				end
@@ -502,7 +506,11 @@ local function initCombat()
 				return value
 			end
 		end
-		return math.max(0.12, 0.42 - netLatency())
+		local lag = netLatency()
+		if oneWayOnly then
+			lag *= 0.5
+		end
+		return math.max(0.12, 0.42 - lag)
 	end
 
 	local function m1DelayOf(char, combo)
@@ -623,6 +631,25 @@ local function initCombat()
 		}
 	end
 
+	local function onHeavyThreat(char, tag, variant)
+		local now = Workspace:GetServerTimeNow()
+		if S.parryOn then
+			scheduleParry(now + m2DelayOf(char, variant, true), char, "M2:" .. (tag or "M2"))
+		end
+		if S.dodgeOn then
+			scheduleDodge(now + m2DelayOf(char, variant, false), char, tag or "M2")
+		end
+	end
+
+	local function hasParryFor(impact)
+		for _, p in ipairs(parryQueue) do
+			if math.abs(p.impact - impact) <= 0.18 then
+				return true
+			end
+		end
+		return false
+	end
+
 	RunService.Heartbeat:Connect(function()
 		local nowServer = Workspace:GetServerTimeNow()
 		while #parryQueue > 0 do
@@ -712,6 +739,8 @@ local function initCombat()
 						parryQueue = {}
 						activeParry = nil
 						log("%s 重击闪避 (提前 %.2fs)", d.tag, math.max(d.ahead0, 0))
+					elseif hasParryFor(d.impact) then
+						pendingDodge = nil
 					end
 				end
 			end
@@ -764,40 +793,40 @@ local function initCombat()
 	end
 
 	handled["StyleCritWindup"] = function(charName, p2, p3, p4)
-		if not S.dodgeOn then return end
+		if not S.dodgeOn and not S.parryOn then return end
 		local char = resolveByName(charName)
 		if not qualify(char) then
 			return
 		end
-		scheduleDodge(Workspace:GetServerTimeNow() + m2DelayOf(char), char, "StyleCritWindup")
+		onHeavyThreat(char, "StyleCritWindup")
 	end
 
 	handled["WingChunCounterStartup"] = function(charName)
-		if not S.dodgeOn then return end
+		if not S.dodgeOn and not S.parryOn then return end
 		local char = resolveByName(charName)
 		if not qualify(char) then
 			return
 		end
-		scheduleDodge(Workspace:GetServerTimeNow() + m2DelayOf(char), char, "WingChunCounterStartup")
+		onHeavyThreat(char, "WingChunCounterStartup")
 	end
 
 	handled["CapoeiraM2WindStart"] = function(charName)
-		if not S.dodgeOn then return end
+		if not S.dodgeOn and not S.parryOn then return end
 		local char = resolveByName(charName)
 		if not qualify(char) then
 			return
 		end
-		scheduleDodge(Workspace:GetServerTimeNow() + m2DelayOf(char), char, "CapoeiraM2WindStart")
+		onHeavyThreat(char, "CapoeiraM2WindStart")
 	end
 
 	handled["StyleM2Shuffle"] = function(charName, p2, p3)
-		if not S.dodgeOn then return end
+		if not S.dodgeOn and not S.parryOn then return end
 		local char = resolveByName(charName)
 		if not qualify(char) then
 			return
 		end
 		local variant = (typeof(p3) == "string" and p3 ~= "") and p3 or nil
-		scheduleDodge(Workspace:GetServerTimeNow() + m2DelayOf(char, variant), char, "StyleM2Shuffle")
+		onHeavyThreat(char, "StyleM2Shuffle", variant)
 	end
 
 	handled["StyleCounterStance"] = function(charName, duration)
@@ -897,13 +926,13 @@ local function initCombat()
 	local otherAttrs = { "CombatAttacking", "Blocking", "PerfectBlocking", "GuardBroken", "Stunned", "Downed", "Parried", "M2", "PendingM2", "CritBusyUntil", "M2CooldownEndsAt" }
 
 	local function onOtherM2(char, attr)
-		if not S.dodgeOn then
+		if not S.dodgeOn and not S.parryOn then
 			return
 		end
 		if not qualify(char) then
 			return
 		end
-		scheduleDodge(Workspace:GetServerTimeNow() + m2DelayOf(char), char, "attr:" .. attr)
+		onHeavyThreat(char, "attr:" .. attr)
 	end
 
 	local function watchOther(char)
@@ -994,8 +1023,8 @@ local function initCombat()
 			end
 			local now = Workspace:GetServerTimeNow()
 			if slot == "M2" then
-				if S.dodgeOn then
-					scheduleDodge(now + m2DelayOf(char), char, "anim:M2")
+				if S.dodgeOn or S.parryOn then
+					onHeavyThreat(char, "anim:M2")
 				end
 			elseif slot == "GRAB" then
 				if S.dodgeOn then
@@ -1003,7 +1032,7 @@ local function initCombat()
 				end
 			elseif slot == "M1" then
 				if S.parryOn then
-					local remain = m1DelayOf(char, combo) - EARLY
+					local remain = m1DelayOf(char, combo) - EARLY - netLatency() * 0.5
 					local okTp, tp = pcall(function()
 						return track.TimePosition
 					end)
