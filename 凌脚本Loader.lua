@@ -75,6 +75,7 @@ local SKIP_ANIMATION = {
 
 
 
+
 -- ===== 本地自包含 UI（加载动画/顶部提示/手动搜索），无远端依赖 =====
 -- 凌脚本 · 本地自包含 UI（加载动画 + 顶部提示 + 手动搜索），不依赖任何远端动画库
 local CoreGui = game:GetService("CoreGui")
@@ -83,16 +84,34 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
 
--- 优先挂到 gethui()，其次 CoreGui；解决部分执行器 CoreGui 不可写入导致 UI 不显示
+-- 探测候选容器是否真的能挂上实例（不抛错且 Parent 回挂成功）
+local function canHost(candidate)
+	if typeof(candidate) ~= "Instance" then return false end
+	local probe = Instance.new("Folder")
+	local okPut = pcall(function() probe.Parent = candidate end)
+	local ok = okPut and probe.Parent == candidate
+	probe:Destroy()
+	return ok
+end
+
+-- 依次尝试 gethui → getgenv().gethui → CoreGui → PlayerGui；解决部分执行器父容器不可写导致 UI 不显示
 local function resolveParent()
-	local ok, hui = pcall(function()
-		if type(gethui) == "function" then return gethui() end
+	local candidates = {}
+	local okHui, hui = pcall(function() return type(gethui) == "function" and gethui() or nil end)
+	if okHui and hui then table.insert(candidates, hui) end
+	local okGen, gen = pcall(function()
 		local g = getgenv and getgenv()
-		if g and type(g.gethui) == "function" then return g.gethui() end
-		return nil
+		return g and type(g.gethui) == "function" and g.gethui() or nil
 	end)
-	if ok and typeof(hui) == "Instance" then return hui end
+	if okGen and gen then table.insert(candidates, gen) end
+	table.insert(candidates, CoreGui)
+	local lp = Players.LocalPlayer
+	if lp then table.insert(candidates, lp:FindFirstChild("PlayerGui")) end
+	for _, c in ipairs(candidates) do
+		if canHost(c) then return c end
+	end
 	return CoreGui
 end
 
