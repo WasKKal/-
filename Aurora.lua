@@ -1,13 +1,21 @@
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-local Workspace = workspace
+--[[
+	Aurora.lua — Aurora公会 主脚本
+	UI 基于官方 WindUI (github.com/Footagesus/WindUI) 构建
+	全部资源走 GitHub 原链接，无 CDN / 代理
+]]
+
+local cloneref = cloneref or clonereference or function(inst) return inst end
+local Players = cloneref(game:GetService("Players"))
+local ReplicatedStorage = cloneref(game:GetService("ReplicatedStorage"))
+local RunService = cloneref(game:GetService("RunService"))
+local Workspace = cloneref(game:GetService("Workspace"))
 local localPlayer = Players.LocalPlayer
 
+--[[ 官方推荐加载：releases/latest；dist/main.lua 作为备用（均为 GitHub 原链接） ]]
 local function loadWindUI()
 	local urls = {
 		"https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
-		"https://raw.githubusercontent.com/Footagesus/WindUI/main/main.lua",
+		"https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua",
 	}
 	for _, u in ipairs(urls) do
 		local ok, mod = pcall(function()
@@ -40,9 +48,14 @@ local combatApi = {
 	release = function() end,
 }
 
-local function notify(text)
+local function notify(text, icon)
 	pcall(function()
-		WindUI:Notify({ Title = "Aurora公会", Content = tostring(text), Duration = 3 })
+		WindUI:Notify({
+			Title = "Aurora公会",
+			Content = tostring(text),
+			Duration = 3,
+			Icon = icon or "info",
+		})
 	end)
 end
 
@@ -50,23 +63,33 @@ local BG_URL = "https://raw.githubusercontent.com/WasKKal/-/main/Aurora_BG_v2.jp
 
 local Window = WindUI:CreateWindow({
 	Title = "Aurora公会",
+	Icon = "shield",
+	Author = "Aurora公会",
 	Folder = "Aurora公会",
+	Size = UDim2.fromOffset(520, 420),
 	Theme = "Dark",
-	NewElements = true,
-	OpenButton = { Enabled = true },
-	Topbar = { Height = 52, ButtonsType = "Mac" },
+	Transparent = true,
+	Resizable = true,
+	SideBarWidth = 190,
 	Background = BG_URL,
 	BackgroundImageTransparency = 0,
+	HideSearchBar = true,
+	ScrollBarEnabled = false,
 })
 
-local tab = Window:Tab({ Title = "主功能", Icon = "shield" })
+local tab = Window:Tab({ Title = "主功能", Icon = "swords" })
 
-tab:Paragraph({ Title = "Aurora公会", Desc = "反僵直 · 自动防反 · 重击自动闪避" })
+tab:Paragraph({
+	Title = "Aurora公会",
+	Desc = "反僵直 · 自动防反 · 重击自动闪避",
+})
 
 tab:Toggle({
 	Title = "反僵直",
 	Desc = "清除 Stunned / CantAnything / GuardBroken 并解除 PlatformStand",
+	Icon = "shield-off",
 	Value = false,
+	Flag = "NoStun",
 	Callback = function(state)
 		S.noStun = state
 	end,
@@ -75,33 +98,39 @@ tab:Toggle({
 tab:Toggle({
 	Title = "自动防反",
 	Desc = "M1 / M2 服务端信号预判格挡（12 studs 内）",
+	Icon = "swords",
 	Value = false,
+	Flag = "AutoParry",
 	Callback = function(state)
 		S.parryOn = state
 		if not state then
 			pcall(function() combatApi.release() end)
 		end
-		notify(state and "自动防反 已开启" or "自动防反 已关闭")
+		notify(state and "自动防反 已开启" or "自动防反 已关闭", "swords")
 	end,
 })
 
 tab:Toggle({
 	Title = "重击自动闪避",
 	Desc = "检测 M2 / 抓取信号并提前 Evasive 闪避",
+	Icon = "footprints",
 	Value = false,
+	Flag = "AutoDodge",
 	Callback = function(state)
 		S.dodgeOn = state
-		notify(state and "重击自动闪避 已开启" or "重击自动闪避 已关闭")
+		notify(state and "重击自动闪避 已开启" or "重击自动闪避 已关闭", "wind")
 	end,
 })
 
 tab:Toggle({
 	Title = "演戏模式",
 	Desc = "自动防反概率降为 60%，只做普通格挡不触发完美格挡（重击闪避不受影响）",
+	Icon = "drama",
 	Value = false,
+	Flag = "ActingMode",
 	Callback = function(state)
 		S.acting = state
-		notify(state and "演戏模式 已开启" or "演戏模式 已关闭")
+		notify(state and "演戏模式 已开启" or "演戏模式 已关闭", "masks-theater")
 	end,
 })
 
