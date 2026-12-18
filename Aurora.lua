@@ -47,7 +47,7 @@ local function notify(text)
 	end)
 end
 
-local BG_URL = "https://raw.githubusercontent.com/WasKKal/-/main/Aurora_BG.jpg?v=1"
+local BG_URL = "https://raw.githubusercontent.com/WasKKal/-/main/Aurora_BG.jpg?v=2"
 
 local Window = WindUI:CreateWindow({
 	Title = "Aurora公会",
