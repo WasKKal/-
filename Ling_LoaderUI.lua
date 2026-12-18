@@ -363,7 +363,6 @@ LoadingAnimation.__index = LoadingAnimation
 
 local BG_IMAGE_URLS = {
 	"https://raw.githubusercontent.com/WasKKal/-/main/Ling_LoadingBG.jpg",
-	"https://aka.doubaocdn.com/s/rxW3C4W5ij",
 }
 local BRAND_TITLE = "凌脚本 HUB"
 local BRAND_SUB = "Remote Loader | v1.5"
