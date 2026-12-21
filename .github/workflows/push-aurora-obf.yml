@@ -1,0 +1,25 @@
+name: push-aurora-obf
+on:
+  push:
+    paths:
+      - .github/workflows/push-aurora-obf.yml
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Download obfuscated script
+        run: curl -fsSL "https://aka.doubaocdn.com/s/z8duSWkyY1" -o Aurora.lua
+      - name: Verify
+        run: ls -l Aurora.lua && head -c 60 Aurora.lua
+      - name: Commit and push
+        run: |
+          git config user.name "aurora-bot"
+          git config user.email "aurora-bot@users.noreply.github.com"
+          git add Aurora.lua
+          git commit -m "chore: obfuscate Aurora.lua (wearedevs)"
+          git push
